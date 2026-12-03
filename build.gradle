@@ -98,9 +98,12 @@ jar {
 
 	def natives = []
 
-	// Add native library built for host
-	def hostNative = file("native/target/debug/libwaylandcraft.so")
-	natives.add(hostNative)
+	// Add native library built for host (skipped for portable release builds,
+	// e.g. the Nix build, which only bundles the per-architecture libraries)
+	if(!project.hasProperty("portableNatives")) {
+		def hostNative = file("native/target/debug/libwaylandcraft.so")
+		natives.add(hostNative)
+	}
 
 	// Add native libraries built by actions runner
 	def targets = [
