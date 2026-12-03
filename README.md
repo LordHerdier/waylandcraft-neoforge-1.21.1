@@ -106,6 +106,18 @@ instead, so players don't need a matching `libx264` (see `.github/workflows/buil
 `--enable-static --enable-pic`, then build the native library with `SYSTEM_DEPS_X264_LINK=static` and
 `PKG_CONFIG_PATH` pointing at it). The release jars are built on Ubuntu 22.04 for glibc compatibility.
 
+### With Nix
+The flake builds the same release jar without installing anything else:
+```sh
+nix run .               # builds the natives + the jar -> build/libs/waylandcraft.jar
+nix build .#native-x86_64   # just the native library (also .#native-aarch64)
+nix develop             # JDK 21, Gradle, Rust, xwayland-satellite; then ./gradlew runClient
+```
+The native libraries are built like the CI release ones: static x264, no `/nix/store` RUNPATH, and linked against
+glibc 2.34, so the jar runs on any glibc >= 2.34 distro (the build fails if a library needs a newer glibc). The jar
+bundles both x86_64 and aarch64. `nix run` runs Gradle outside the Nix sandbox because ModDevGradle downloads and
+decompiles Minecraft during the build, so it needs network access.
+
 The port's history and decisions are in [TODO-PORT-NEOFORGE-1.21.1.md](TODO-PORT-NEOFORGE-1.21.1.md).
 
 
