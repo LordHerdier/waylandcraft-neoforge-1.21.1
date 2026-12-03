@@ -35,18 +35,18 @@ public class WindowItem extends Item {
 		super(properties);
 	}
 	
-	// Keep the item "in use" until released, like a bow; onUseTick drives window placement
-	@Override
-	public int getUseDuration(ItemStack itemStack, LivingEntity entity) {
-		return 72000;
-	}
-	
 	@Override
 	public Component getName(ItemStack itemStack) {
 		WindowItemInteractionProvider provider = WaylandCraftCommon.instance.windowItemInteractionProvider;
 		if(provider == null) return super.getName(itemStack);
 		
 		return provider.getName(itemStack);
+	}
+	
+	@Override
+	public int getUseDuration(ItemStack itemStack, LivingEntity user) {
+		// One hour in ticks. Same value is usually used by the game for items that you can hold "indefinitely"
+		return 3600 * 20;
 	}
 	
 	@Override
@@ -58,16 +58,6 @@ public class WindowItem extends Item {
 		
 		player.startUsingItem(interactionHand);
 		return InteractionResultHolder.consume(item);
-	}
-	
-	@Override
-	public void onUseTick(Level level, LivingEntity livingEntity, ItemStack itemStack, int i) {
-		if(!level.isClientSide()) return;
-		
-		WindowItemInteractionProvider provider = WaylandCraftCommon.instance.windowItemInteractionProvider;
-		if(provider != null) {
-			provider.useTick(livingEntity, itemStack);
-		}
 	}
 	
 }

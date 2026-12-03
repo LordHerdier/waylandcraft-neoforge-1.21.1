@@ -2,6 +2,7 @@ package dev.evvie.waylandcraft.render;
 
 import java.nio.ByteBuffer;
 
+import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.opengl.GL33;
 import org.lwjgl.system.JNI;
@@ -11,7 +12,9 @@ import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
 
+import dev.evvie.waylandcraft.WaylandCraft;
 import dev.evvie.waylandcraft.WaylandCraftCommon;
+import dev.evvie.waylandcraft.bridge.WLCSurface;
 import dev.evvie.waylandcraft.bridge.dmabuf.Dmabuf;
 import dev.evvie.waylandcraft.egl.EGL;
 import dev.evvie.waylandcraft.egl.EGLHelper;
@@ -45,8 +48,12 @@ public abstract class BufferTexture {
 		return new SinglePixelBufferTexture(r, g, b, a);
 	}
 	
-	public static DmabufTexture createDmabufTexture(Dmabuf dmabuf) throws DmabufImportFailedException {
-		return new GlDmabufTexture(dmabuf);
+	public static @Nullable DmabufTexture createDmabufTexture(Dmabuf dmabuf) {
+		try {
+			return new GlDmabufTexture(dmabuf);
+		} catch(DmabufImportFailedException e) {
+			return null;
+		}
 	}
 	
 	private static int createTexture() {
@@ -128,19 +135,27 @@ public abstract class BufferTexture {
 	
 	public static abstract class DmabufTexture extends BufferTexture {
 		
-		public final long handle;
 		protected RenderTarget target;
 		protected int internalTexture = -1;
 		
+		// Subclass constructor must set internalTexture!
 		private DmabufTexture(Dmabuf buf) throws DmabufImportFailedException {
 			super(buf.width(), buf.height(), BufferTexture.FORMAT_ARGB8888);
-			this.handle = buf.handle();
 			
 			target = new TextureTarget(width, height, false, Minecraft.ON_OSX);
 		}
 		
-		// Destroys internal data
-		public abstract void doFree();
+		protected abstract void doFree();
+		
+		// Destroys internal data when backing native dmabuf is gone
+		public void freeInternal() {
+			if(internalTexture < 0) throw new IllegalStateException("freeInternal() called on non-backed DmabufTexture");
+			
+			doFree();
+			internalTexture = -1;
+			
+			checkTextureDestroy();
+		}
 		
 		@Override
 		public int getTextureId() {
@@ -149,21 +164,50 @@ public abstract class BufferTexture {
 		}
 		
 		public void copyData() {
-			if(internalTexture < 0 || target == null) return;
+			if(internalTexture < 0) throw new IllegalStateException("copyData() called on non-backed DmabufTexture");
+			if(target == null) return;
 			
 			WindowShaders.beginTarget(target, true);
 			WindowShaders.drawFullscreen(WindowShaders.window, internalTexture, true);
 			WindowShaders.endTargets();
 		}
 		
-		public void doReleaseTexure() {
-			target.destroyBuffers();
-			target = null;
+		// Returns true when this object is no longer backed by a dmabuf
+		// The textures are still readable and valid until destroyTexture() is called
+		public boolean isGone() {
+			return internalTexture < 0;
 		}
 		
 		@Override
 		public void release() {
-			// Don't release texture id as dmabuf textures might get reused
+			checkTextureDestroy();
+		}
+		
+		// Checks if the renderable textures should be destroyed
+		private void checkTextureDestroy() {
+			if(target == null) {
+				// already destroyed
+				return;
+			}
+			
+			// There are two things that need to be true to destroy the textures:
+			// 1. The dmabuf has to be gone from native code
+			// 2. This texture is no longer attached to any surfaces
+			
+			if(!isGone()) {
+				// dmabuf still present in native code, don't destroy
+				return;
+			}
+			
+			for(WLCSurface surface : WaylandCraft.instance.bridge.getAllSurfaces()) {
+				if(surface.getBuffer() == this) {
+					// still attached, don't destroy textures
+					return;
+				}
+			}
+			
+			target.destroyBuffers();
+			target = null;
 		}
 		
 	}
@@ -200,13 +244,10 @@ public abstract class BufferTexture {
 		
 		@Override
 		public void doFree() {
-			if(internalTexture < 0) return;
-			
 			long dpy = EGL.getEGLDisplay();
 			EGL.eglDestroyImage(dpy, eglImage);
 			
 			GlStateManager._deleteTexture(internalTexture);
-			internalTexture = -1;
 		}
 		
 	}

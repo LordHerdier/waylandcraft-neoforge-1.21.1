@@ -5,11 +5,9 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
-import java.util.stream.Stream;
 
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
-import org.lwjgl.system.Platform;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.Window;
@@ -22,8 +20,8 @@ import dev.evvie.waylandcraft.bridge.WLCPopup;
 import dev.evvie.waylandcraft.bridge.WLCSurface;
 import dev.evvie.waylandcraft.bridge.WLCToplevel;
 import dev.evvie.waylandcraft.bridge.WaylandCraftBridge;
-import dev.evvie.waylandcraft.bridge.WaylandCraftBridge.ResizeRequest;
 import dev.evvie.waylandcraft.bridge.WaylandCraftBridge.Size;
+import dev.evvie.waylandcraft.bridge.WaylandCraftNativeLibLoader;
 import dev.evvie.waylandcraft.desktop.XDGDesktopManager;
 import dev.evvie.waylandcraft.displays.WindowDisplay;
 import dev.evvie.waylandcraft.displays.WindowDisplay.DisplayHitResult;
@@ -84,7 +82,7 @@ public class WaylandCraft {
 	private static final String KEYBIND_CATEGORY = "key.category.waylandcraft.keys";
 	
 	public static WaylandCraft instance;
-	public static boolean fallbackMode = false;
+	public static boolean fallbackMode;
 	
 	public WaylandCraftSettingsManager settingsManager;
 	public WaylandCraftSettings settings;
@@ -99,6 +97,7 @@ public class WaylandCraft {
 	public HitResult trueGameHitResult = null;
 	
 	public WLCToplevel pinnedToplevel = null;
+	public WLCSurface dndIcon = null;
 	
 	public WindowItemManager itemManager = new WindowItemManager();
 	public XDGDesktopManager xdgManager;
@@ -128,7 +127,6 @@ public class WaylandCraft {
 	
 	public PointerCapture pointerCapture = null;
 	
-	private boolean playerUsingWindowItem = false;
 	private boolean playerWasUsingWindowItem = false;
 	
 	public @Nullable CursorShape cursorShape = null;
@@ -157,9 +155,10 @@ public class WaylandCraft {
 		NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, (event) -> sharingViewer.tick());
 		NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, (event) -> sharingViewer.reset());
 		
-		if(Platform.get() != Platform.LINUX) {
+		WaylandCraftNativeLibLoader.init();
+		fallbackMode = WaylandCraftNativeLibLoader.fallbackMode;
+		if(fallbackMode) {
 			WaylandCraftCommon.LOGGER.error("Invalid platform detected! Most mod features will be disabled");
-			WaylandCraft.fallbackMode = true;
 			return;
 		}
 		
@@ -189,6 +188,7 @@ public class WaylandCraft {
 			x11Display = bridge.getX11Display();
 			xdgManager = new XDGDesktopManager(this);
 			registerSettingsResponders();
+			registerRequestHandlers();
 			settingsManager.loadKeymap();
 			
 			WaylandCraftCommon.LOGGER.info("Wayland server started on " + waylandSocket);
@@ -225,26 +225,32 @@ public class WaylandCraft {
 		Camera camera = Minecraft.getInstance().gameRenderer.getMainCamera();
 		processPointerMotion(camera);
 		
-		if(Minecraft.getInstance().player == null || !Minecraft.getInstance().player.isUsingItem()) playerUsingWindowItem = false;
-		if(playerUsingWindowItem) {
-			ItemStack item = Minecraft.getInstance().player.getUseItem();
-			if(item.is(WindowItem.WINDOW)) {
-				WLCToplevel toplevel = getToplevel(item);
-				
-				if(toplevel != null) {
-					WindowDisplay display = getOrCreateDisplay(toplevel);
-					if(!playerWasUsingWindowItem) {
-						display.anchorDistance = 2.0;
-					}
-					
-					display.doGrabMove(camera.getPosition(), new Vec3(camera.getLookVector()), new Vec3(camera.getUpVector()), camera.getYRot());
-					
-					WaylandCraft.instance.bridge.focusSurface(toplevel);
+		ItemStack useItem;
+		if((useItem = getPlayerUseWindowItem()) != null) {
+			WLCToplevel toplevel = getToplevel(useItem);
+			
+			if(toplevel != null) {
+				WindowDisplay display = getOrCreateDisplay(toplevel);
+				if(!playerWasUsingWindowItem) {
+					display.anchorDistance = 2.0;
 				}
+				
+				display.doGrabMove(camera.getPosition(), new Vec3(camera.getLookVector()), new Vec3(camera.getUpVector()), camera.getYRot());
+				
+				WaylandCraft.instance.bridge.focusSurface(toplevel);
 			}
-			else playerUsingWindowItem = false;
 		}
-		playerWasUsingWindowItem = playerUsingWindowItem;
+		playerWasUsingWindowItem = useItem != null;
+	}
+	
+	public @Nullable ItemStack getPlayerUseWindowItem() {
+		LocalPlayer player = Minecraft.getInstance().player;
+		if(player == null) return null;
+		
+		ItemStack useItem = player.getUseItem();
+		if(useItem == null) return null;
+		
+		return useItem.getItem() instanceof WindowItem ? useItem : null;
 	}
 	
 	// First-person window items show the window itself instead of the item
@@ -307,8 +313,6 @@ public class WaylandCraft {
 		if(minecraft.player == null) return;
 		checkKeybinds(minecraft);
 		
-		updateDisplayRequests();
-		
 		itemManager.giveItemsIfMissing(bridge.getNewToplevels());
 		
 		boolean inWMScreen = Minecraft.getInstance().screen instanceof WindowManagerScreen;
@@ -326,13 +330,63 @@ public class WaylandCraft {
 		updateOutputSize(inWMScreen);
 	}
 	
-	public void startUsingWindowItem() {
-		playerUsingWindowItem = true;
+	private void registerRequestHandlers() {
+		bridge.requestHandlers.maximizeHandler = (toplevel) -> {
+			toplevel.restoreGeometry = toplevel.geometry;
+			bridge.maximizeToplevel(toplevel);
+		};
+		bridge.requestHandlers.unmaximizeHandler = (toplevel) -> {
+			SurfaceGeometry geometry = toplevel.restoreGeometry;
+			if(geometry == null) geometry = toplevel.geometry;
+			
+			bridge.resizeToplevel(toplevel, geometry.width(), geometry.height());
+			toplevel.restoreGeometry = null;
+		};
+		bridge.requestHandlers.fullscreenHandler = (toplevel) -> {
+			toplevel.restoreGeometry = toplevel.geometry;
+			bridge.fullscreenToplevel(toplevel);
+		};
+		bridge.requestHandlers.unfullscreenHandler = (toplevel) -> {
+			SurfaceGeometry geometry = toplevel.restoreGeometry;
+			if(geometry == null) geometry = toplevel.geometry;
+			
+			bridge.resizeToplevel(toplevel, geometry.width(), geometry.height());
+			toplevel.restoreGeometry = null;
+		};
+		bridge.requestHandlers.minimizeHandler = (toplevel) -> {
+			WindowDisplay display = getDisplay(toplevel);
+			if(display != null) {
+				displays.remove(display);
+			}
+		};
+		bridge.requestHandlers.moveHandler = (_, serial) -> {
+			ImplicitGrab implicit = pointerGrabs.dropImplicitMatching(serial);
+			if(implicit != null) {
+				pointerGrabs.startExclusive(new MoveGrab(implicit));
+			}
+		};
+		bridge.requestHandlers.resizeHandler = (_, serial, edges) -> {
+			ImplicitGrab implicit = pointerGrabs.dropImplicitMatching(serial);
+			if(implicit != null) {
+				pointerGrabs.startExclusive(new ResizeGrab(implicit, edges));
+			}
+		};
+		bridge.requestHandlers.dndHandler = (serial) -> {
+			ImplicitGrab implicit = pointerGrabs.dropImplicitMatching(serial);
+			if(implicit != null) {
+				pointerGrabs.startExclusive(new DNDGrab(implicit));
+			}
+			else {
+				// If matching implicit grab wasn't found, ensure the DND is cancelled
+				bridge.dndCancel();
+			}
+		};
 	}
 	
 	public void enableKeyboardCapture(boolean hardCapture) {
 		if(keyboardCaptureMode != KeyboardCaptureMode.NONE) return;
 		
+		KeyMapping.releaseAll();
 		keyboardCaptureMode = hardCapture ? KeyboardCaptureMode.HARD_CAPTURE : KeyboardCaptureMode.CAPTURE;
 		bridge.activateKeyboard();
 	}
@@ -403,93 +457,6 @@ public class WaylandCraft {
 		}
 	}
 	
-	private void updateDisplayRequests() {
-		// Hide all windows that were minimized and unset minimize requested state
-		displays.removeIf((w) -> w.window instanceof WLCToplevel && ((WLCToplevel) w.window).requests.minimize);
-		Stream.of(bridge.getToplevels()).forEach((t) -> t.requests.minimize = false);
-		
-		// Handle any maximize or unmaximize requests
-		for(WLCToplevel toplevel : bridge.getMappedToplevels()) {
-			if(toplevel.requests.maximize && toplevel.requests.unmaximize) {
-				// Both requests shouldn't happen at the same time
-				toplevel.restoreGeometry = null;
-			}
-			else if(toplevel.requests.maximize) {
-				// Maximize toplevel and store its old geometry
-				toplevel.restoreGeometry = toplevel.geometry;
-				bridge.maximizeToplevel(toplevel);
-			}
-			else if(toplevel.requests.unmaximize) {
-				// Unmaximize toplevel and attempt to restore old geometry
-				SurfaceGeometry newGeometry = toplevel.restoreGeometry;
-				if(newGeometry == null) newGeometry = toplevel.geometry;
-				
-				// resizeToplevel also unsets the maximize flag
-				bridge.resizeToplevel(toplevel, newGeometry.width(), newGeometry.height());
-				toplevel.restoreGeometry = null;
-			}
-			
-			toplevel.requests.maximize = toplevel.requests.unmaximize = false;
-		}
-		
-		// Handle any fullscreen or unfullscreen requests
-		for(WLCToplevel toplevel : bridge.getToplevels()) {
-			if(toplevel.requests.fullscreen && toplevel.requests.unfullscreen) {
-				// Both requests shouldn't happen at the same time
-				toplevel.restoreGeometry = null;
-			}
-			else if(toplevel.requests.fullscreen) {
-				// Fullscreen toplevel and store its old geometry
-				toplevel.restoreGeometry = toplevel.geometry;
-				bridge.fullscreenToplevel(toplevel);
-			}
-			else if(toplevel.requests.unfullscreen) {
-				// Unfullscreen toplevel and attempt to restore old geometry
-				SurfaceGeometry newGeometry = toplevel.restoreGeometry;
-				if(newGeometry == null) newGeometry = toplevel.geometry;
-				
-				// resizeToplevel also unsets the fullscreen flag
-				bridge.resizeToplevel(toplevel, newGeometry.width(), newGeometry.height());
-				toplevel.restoreGeometry = null;
-			}
-			
-			toplevel.requests.fullscreen = toplevel.requests.unfullscreen = false;
-		}
-		
-		Integer moveRequest = bridge.checkMoveRequest();
-		if(moveRequest != null) {
-			ImplicitGrab implicit = pointerGrabs.dropImplicitMatching(moveRequest.intValue());
-			if(implicit != null) {
-				// The serial matched an active implicit grab
-				pointerGrabs.startExclusive(new MoveGrab(implicit));
-			}
-		}
-		
-		ResizeRequest resizeRequest = bridge.checkResizeRequest();
-		if(resizeRequest != null) {
-			ImplicitGrab implicit = pointerGrabs.dropImplicitMatching(resizeRequest.serial());
-			if(implicit != null) {
-				// The serial matched an active implicit grab
-				pointerGrabs.startExclusive(new ResizeGrab(implicit, resizeRequest.edges()));
-			}
-		}
-		
-		Integer dndRequest = bridge.checkDndRequest();
-		if(dndRequest != null) {
-			ImplicitGrab implicit = pointerGrabs.dropImplicitMatching(dndRequest);
-			if(implicit != null) {
-				WaylandCraftCommon.LOGGER.info("DND STARTED");
-				// The serial matched an active implicit grab
-				pointerGrabs.startExclusive(new DNDGrab(implicit));
-			}
-			else {
-				// Couldn't match implicit grab, have to cancel dnd
-				WaylandCraftCommon.LOGGER.info("drag and drop did not match implicit grab");
-				bridge.dndCancel();
-			}
-		}
-	}
-	
 	private void updateOutputSize(boolean inWMScreen) {
 		int outputWidth = Minecraft.getInstance().getWindow().getWidth();
 		int outputHeight = Minecraft.getInstance().getWindow().getHeight();
@@ -545,7 +512,7 @@ public class WaylandCraft {
 			if(pointerCapture instanceof LockedPointerCapture) this.cursorShape = bridge.getCursorShape();
 			else this.cursorShape = CursorShape.HIDE;
 			
-			boolean locked = pointerCapture.surface != null && bridge.maybeLockPointer(pointerCapture.surface);
+			boolean locked = pointerCapture.surface != null && pointerCapture.surface.isAlive() && bridge.maybeLockPointer(pointerCapture.surface);
 			boolean detach = settings.getDetachCursor();
 			if(pointerCapture instanceof LockedPointerCapture && !locked) {
 				PointerCapture old = pointerCapture;
@@ -732,8 +699,9 @@ public class WaylandCraft {
 	public boolean onScroll(long windowHandle, double scrollX, double scrollY) {
 		if(bridge == null) return false;
 		
-		if(playerUsingWindowItem) {
-			WLCToplevel toplevel = getToplevel(Minecraft.getInstance().player.getUseItem());
+		ItemStack useItem = getPlayerUseWindowItem();
+		if(useItem != null) {
+			WLCToplevel toplevel = getToplevel(useItem);
 			if(toplevel != null) {
 				WindowDisplay display = getDisplay(toplevel);
 				if(display != null) {

@@ -3,13 +3,6 @@ plugins {
 	id 'maven-publish'
 }
 
-version = project.mod_version
-group = project.maven_group
-
-base {
-	archivesName = project.archives_base_name
-}
-
 repositories {
 	// Add repositories to retrieve artifacts from in here.
 	// You should only use this when depending on other mods because
@@ -89,50 +82,48 @@ java {
 	toolchain.languageVersion = JavaLanguageVersion.of(21)
 }
 
-import org.gradle.internal.logging.text.StyledTextOutputFactory;
-import static org.gradle.internal.logging.text.StyledTextOutput.Style;
-
 jar {
-	inputs.property "archivesName", project.base.archivesName
-	version = null
+	def projectName = project.name
+	inputs.property "projectName", projectName
 
 	from("LICENSE") {
-		rename { "${it}_${inputs.properties.archivesName}"}
+		rename { "${it}_$projectName"}
 	}
 
-	// Human readable list of compiled native libraries that were found
+	//
+	// Include native library in the jar file
+	//
+
 	def natives = []
 
-	// Host-specific native library
-	def nativeFile = file("native/target/debug/libwaylandcraft.so")
-	if(nativeFile.exists()) {
-		from(nativeFile)
-		natives.add("host")
-	}
+	// Add native library built for host
+	def hostNative = file("native/target/debug/libwaylandcraft.so")
+	natives.add(hostNative)
 
-	// Packaging of libraries in directory `native-libs`
-	// Used by the actions runner for releases
+	// Add native libraries built by actions runner
 	def targets = [
 		"linux-gnu-x86_64",
 		"linux-gnu-arm64"
 	];
-
 	for(def target in targets) {
 		def f = file("native-libs/libwaylandcraft-${target}.so")
-		if(!f.exists()) continue;
-
-		with(copySpec {
-			from(f)
-		})
-		natives.add("${target}")
+		natives.add(f)
 	}
 
-	if(natives.size() < 1) {
-		services
-			.get(StyledTextOutputFactory)
-			.create("waylandcraft")
-			.withStyle(Style.Failure)
-			.println("WARNING: Native library not built! The built mod will not contain native code");
+	// Add natives to copy spec
+	from(natives)
+
+	// Make sure at least one native got included in the jar
+	doLast {
+		def sourceFiles = source.getFiles();
+		def haveNative = false
+		for(def n in natives) {
+			if(sourceFiles.contains(n)) {
+				haveNative = true
+				break
+			}
+		}
+		if(!haveNative) throw new GradleException("Native library not built")
 	}
 }
 
@@ -174,7 +165,6 @@ neoForge {
 publishing {
 	publications {
 		create("mavenJava", MavenPublication) {
-			artifactId = project.archives_base_name
 			from components.java
 		}
 	}

@@ -2,9 +2,9 @@ package dev.evvie.waylandcraft.mixin;
 
 import org.lwjgl.glfw.GLFW;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 
 import dev.evvie.waylandcraft.WaylandCraft;
 import net.minecraft.client.KeyboardHandler;
@@ -13,21 +13,24 @@ import net.minecraft.client.Minecraft;
 @Mixin(KeyboardHandler.class)
 public class KeyboardHandlerMixin {
 	
-	@Inject(method = "keyPress", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/platform/InputConstants;getKey(II)Lcom/mojang/blaze3d/platform/InputConstants$Key;", ordinal = 0), cancellable = true)
-	public void onPressInGame(long windowHandle, int key, int rawScancode, int action, int modifiers, CallbackInfo info) {
-		int scancode = WaylandCraft.correctScancode(rawScancode);
+	@WrapMethod(method = "keyPress")
+	private void handleKeyPress(long windowHandle, int key, int rawScancode, int action, int modifiers, Operation<Void> original) {
+		if(windowHandle == Minecraft.getInstance().getWindow().getWindow()) {
+			int scancode = WaylandCraft.correctScancode(rawScancode);
+			updateInternal(scancode, action);
+			
+			boolean canCapture = Minecraft.getInstance().level != null && Minecraft.getInstance().screen == null;
+			if(canCapture && WaylandCraft.instance.onKeyPress(windowHandle, key, scancode, action, modifiers)) {
+				// Key press has been consumed
+				return;
+			}
+		}
 		
-		if(Minecraft.getInstance().level == null) return;
-		if(Minecraft.getInstance().screen != null) return;
-		
-		if(WaylandCraft.instance.onKeyPress(windowHandle, key, scancode, action, modifiers)) info.cancel();
+		original.call(windowHandle, key, rawScancode, action, modifiers);
 	}
 	
-	@Inject(method = "keyPress", at = @At("HEAD"), cancellable = false)
-	public void onPressGlobal(long windowHandle, int key, int rawScancode, int action, int modifiers, CallbackInfo info) {
+	private void updateInternal(int scancode, int action) {
 		if(WaylandCraft.instance.bridge == null) return;
-		
-		int scancode = WaylandCraft.correctScancode(rawScancode);
 		if(action != GLFW.GLFW_PRESS && action != GLFW.GLFW_RELEASE) return;
 		
 		WaylandCraft.instance.bridge.internalKeyUpdate(scancode, action == GLFW.GLFW_PRESS);

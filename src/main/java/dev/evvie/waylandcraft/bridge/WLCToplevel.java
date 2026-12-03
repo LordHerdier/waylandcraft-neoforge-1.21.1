@@ -10,24 +10,16 @@ public class WLCToplevel extends WLCAbstractWindow {
 	@Nullable
 	public String appID;
 	
-	public ToplevelRequests requests = new ToplevelRequests();
 	public boolean fullscreen = false;
+	
+	// Process id of the owning client, or -1 if unknown
+	public int pid = -1;
 	
 	@Nullable
 	public SurfaceGeometry restoreGeometry = null;
 	
-	public WLCToplevel(long handle) {
-		super(handle);
-	}
-	
-	public static class ToplevelRequests {
-		
-		public boolean minimize = false;
-		public boolean maximize = false;
-		public boolean unmaximize = false;
-		public boolean fullscreen = false;
-		public boolean unfullscreen = false;
-		
+	public WLCToplevel(long handle, WLCSurface surface) {
+		super(handle, surface);
 	}
 	
 }

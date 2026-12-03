@@ -139,7 +139,7 @@ public class RenderUtils {
 		Vector3f p4 = pose.pose().transformPosition(tr.toVector3f());
 		
 		int overlay = OverlayTexture.NO_OVERLAY;
-		int light = LightTexture.FULL_BRIGHT;
+		int light = LightTexture.FULL_SKY;
 		
 		if(!reverse) {
 			buffer.addVertex(p1.x, p1.y, p1.z, color, 0.0f, 0.0f, overlay, light, normal.x, normal.y, normal.z);

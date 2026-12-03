@@ -37,6 +37,7 @@ Additionally recommended:
 4. For GPU-accelerated (dmabuf) windows, set `earlyWindowControl = false` in `config/fml.toml`. NeoForge's early
    loading window otherwise creates a non-EGL OpenGL context, and windows fall back to slower shared-memory buffers
    (the log says so when this happens).
+5. Tools like mangohud or obs-gamecapture that hook into OpenGL can cause the mod to fail initializing fully.
 
 ## Frequently Asked Questions
 ### How do I use this thing?

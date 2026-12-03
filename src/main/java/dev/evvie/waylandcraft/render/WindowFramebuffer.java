@@ -44,7 +44,7 @@ public class WindowFramebuffer implements FramebufferRenderable {
 		int maxX = 0;
 		int maxY = 0;
 		
-		for(WLCSurface surface = surfaceTree; surface != null; surface = surface.getNextChild()) {
+		for(WLCSurface surface : surfaceTree.getDrawTree()) {
 			int sMinX = surface.xSubpos;
 			int sMinY = surface.ySubpos;
 			int sMaxX = sMinX + surface.width();
@@ -91,8 +91,8 @@ public class WindowFramebuffer implements FramebufferRenderable {
 	
 	public void render() {
 		updateTarget();
-		for(WLCSurface surface = surfaceTree; surface != null; surface = surface.getNextChild()) {
-			if(!surface.getDamage().isEmpty()) {
+		for(WLCSurface surface : surfaceTree.getDrawTree()) {
+			if(!surface.getSurfaceDamage().isEmpty()) {
 				contentVersion++;
 				break;
 			}
@@ -104,7 +104,7 @@ public class WindowFramebuffer implements FramebufferRenderable {
 			.scale(2.0f / width, 2.0f / height, 1.0f);
 		
 		WindowShaders.beginTarget(tempTarget, true);
-		for(WLCSurface surface = surfaceTree; surface != null; surface = surface.getNextChild()) {
+		for(WLCSurface surface : surfaceTree.getDrawTree()) {
 			drawSurface(surface, transform, xoff + surface.xSubpos, yoff + surface.ySubpos);
 		}
 		
@@ -116,11 +116,11 @@ public class WindowFramebuffer implements FramebufferRenderable {
 	}
 	
 	private void drawDebugDamage(Matrix4f transform) {
-		for(WLCSurface surface = surfaceTree; surface != null; surface = surface.getNextChild()) {
+		for(WLCSurface surface : surfaceTree.getDrawTree()) {
 			int sx = xoff + surface.xSubpos;
 			int sy = yoff + surface.ySubpos;
 			
-			for(SurfaceDamage damage : surface.getDamage()) {
+			for(SurfaceDamage damage : surface.getSurfaceDamage()) {
 				WindowShaders.drawQuad(WindowShaders.damage, -1, transform, true, 0.0f, sx + damage.x(), sy + damage.y(), damage.width(), damage.height(), 0, 0, 0, 0);
 			}
 		}

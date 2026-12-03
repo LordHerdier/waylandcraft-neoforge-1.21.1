@@ -9,7 +9,6 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import dev.evvie.waylandcraft.WaylandCraft;
 import dev.evvie.waylandcraft.WaylandCraft.KeyboardCaptureMode;
 import dev.evvie.waylandcraft.WaylandCraftCommon;
-import dev.evvie.waylandcraft.bridge.IconSurface;
 import dev.evvie.waylandcraft.bridge.WLCAbstractWindow.SurfaceGeometry;
 import dev.evvie.waylandcraft.bridge.WLCToplevel;
 import dev.evvie.waylandcraft.desktop.DesktopEntry;
@@ -101,7 +100,7 @@ public class WaylandHudRenderer {
 		
 		if(wlc.pinnedToplevel != null && !wlc.pinnedToplevel.isAlive()) wlc.pinnedToplevel = null;
 		if(wlc.pinnedToplevel != null) {
-			WindowFramebuffer buf = wlc.pinnedToplevel.framebuffer;
+			WindowFramebuffer buf = wlc.pinnedToplevel.getFramebuffer();
 			if(buf == null) return;
 			
 			SurfaceGeometry geometry = wlc.pinnedToplevel.geometry;
@@ -122,22 +121,26 @@ public class WaylandHudRenderer {
 	private void renderDNDIcon(GuiGraphics context, DeltaTracker tracker) {
 		int guiScale = (int) Minecraft.getInstance().getWindow().getGuiScale();
 		
-		IconSurface dndIcon = wlc.bridge.dndIcon;
-		if(dndIcon != null && dndIcon.framebuffer != null) {
-			WindowFramebuffer buf = dndIcon.framebuffer;
-			
-			int x = -buf.getXOff();
-			int y = -buf.getYOff();
-			int w = buf.getWidth();
-			int h = buf.getHeight();
-			
-			PoseStack stack = context.pose();
-			stack.pushPose();
-			stack.translate(context.guiWidth() / 2, context.guiHeight() / 2, 0.0f);
-			stack.scale(1.0f / guiScale, 1.0f / guiScale, 1.0f);
-			RenderUtils.renderFramebuffer2D(context, buf, x, y, w, h);
-			stack.popPose();
+		if(wlc.dndIcon == null) return;
+		if(!wlc.dndIcon.isAlive()) {
+			wlc.dndIcon = null;
+			return;
 		}
+		
+		WindowFramebuffer buf = wlc.dndIcon.getFramebuffer();
+		if(buf == null) return;
+		
+		int x = -buf.getXOff();
+		int y = -buf.getYOff();
+		int w = buf.getWidth();
+		int h = buf.getHeight();
+		
+		PoseStack stack = context.pose();
+		stack.pushPose();
+		stack.translate(context.guiWidth() / 2, context.guiHeight() / 2, 0.0f);
+		stack.scale(1.0f / guiScale, 1.0f / guiScale, 1.0f);
+		RenderUtils.renderFramebuffer2D(context, buf, x, y, w, h);
+		stack.popPose();
 	}
 	
 	// Always-visible list of windows shared with other players

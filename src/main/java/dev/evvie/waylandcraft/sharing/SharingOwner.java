@@ -219,7 +219,7 @@ public class SharingOwner {
 	// Free-floating displays of shared windows are placed for other players too
 	private void updatePose(SharedWindow window) {
 		WindowDisplay display = wlc.getDisplay(window.toplevel);
-		WindowFramebuffer framebuffer = window.toplevel.framebuffer;
+		WindowFramebuffer framebuffer = window.toplevel.getFramebuffer();
 		WindowPose pose = null;
 		if(display != null && display.isValid() && framebuffer != null && framebuffer.isValid()) {
 			// The shared image is the whole framebuffer (including client-side decorations
@@ -249,7 +249,7 @@ public class SharingOwner {
 	public void captureFrames() {
 		long now = System.currentTimeMillis();
 		for(SharedWindow window : shared.values()) {
-			WindowFramebuffer framebuffer = window.toplevel.framebuffer;
+			WindowFramebuffer framebuffer = window.toplevel.getFramebuffer();
 			if(framebuffer == null || !framebuffer.isValid()) continue;
 
 			long version = framebuffer.getContentVersion();

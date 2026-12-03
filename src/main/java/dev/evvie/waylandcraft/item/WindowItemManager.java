@@ -10,7 +10,6 @@ import dev.evvie.waylandcraft.network.ServerboundGiveItemsPayload;
 import dev.evvie.waylandcraft.network.WaylandCraftNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 
 public class WindowItemManager implements WindowItemInteractionProvider {
@@ -71,12 +70,6 @@ public class WindowItemManager implements WindowItemInteractionProvider {
 		if(name == null) return UNKNOWN_WINDOW_TEXT;
 		
 		return Component.literal(name);
-	}
-	
-	@Override
-	public void useTick(LivingEntity entity, ItemStack itemStack) {
-		if(entity != Minecraft.getInstance().player) return;
-		WaylandCraft.instance.startUsingWindowItem();
 	}
 	
 }
