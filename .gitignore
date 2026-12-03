@@ -46,3 +46,6 @@ native-libs
 
 # Minecraft logs written by standalone tests run from the repo root
 logs/
+
+# nix
+result
