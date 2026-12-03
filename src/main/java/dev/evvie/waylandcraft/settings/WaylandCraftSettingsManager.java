@@ -5,7 +5,12 @@ import java.io.FileInputStream;
 import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import com.google.gson.Gson;
 
@@ -85,20 +90,47 @@ public class WaylandCraftSettingsManager {
 	}
 	
 	private String tryReadKeymapFromSystem() {
-		// Try running xkbcli to get keymap
+		// Try running xkbcli to get keymap. This runs on the render thread during startup, so it
+		// must never block indefinitely (xkbcli can wait forever on a Wayland seat/keyboard that
+		// never reports a keymap): stdin is closed, stderr is discarded and the call has a timeout.
+		final long timeoutSeconds = 3;
 		String keymap = null;
+		Process process = null;
 		try {
-			Process process = new ProcessBuilder("xkbcli", "dump-keymap").start();
-			byte[] data = process.getInputStream().readAllBytes();
-			keymap = new String(data);
+			process = new ProcessBuilder("xkbcli", "dump-keymap")
+				.redirectInput(ProcessBuilder.Redirect.from(new File("/dev/null")))
+				.redirectError(ProcessBuilder.Redirect.DISCARD)
+				.start();
 			
-			int exitCode = process.waitFor();
-			if(exitCode != 0) {
-				keymap = null;
+			final Process p = process;
+			CompletableFuture<byte[]> output = CompletableFuture.supplyAsync(() -> {
+				try {
+					return p.getInputStream().readAllBytes();
+				} catch(IOException e) {
+					throw new UncheckedIOException(e);
+				}
+			});
+			
+			byte[] data = output.get(timeoutSeconds, TimeUnit.SECONDS);
+			if(!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
+				throw new TimeoutException("xkbcli did not exit");
+			}
+			
+			int exitCode = process.exitValue();
+			if(exitCode == 0) {
+				keymap = new String(data);
+			}
+			else {
 				WaylandCraftCommon.LOGGER.error("xkbcli exited with error " + exitCode);
 			}
-		} catch (IOException | InterruptedException e) {
+		} catch(TimeoutException e) {
+			WaylandCraftCommon.LOGGER.error("xkbcli timed out after " + timeoutSeconds + "s, using default keymap. "
+				+ "Put a keymap in keymap.txt in the settings directory to override.");
+		} catch(IOException | ExecutionException | InterruptedException e) {
 			WaylandCraftCommon.LOGGER.error("xkbcli invoke failed!", e);
+			if(e instanceof InterruptedException) Thread.currentThread().interrupt();
+		} finally {
+			if(process != null) process.destroyForcibly();
 		}
 		if(keymap == null) {
 			WaylandCraftCommon.LOGGER.error("Failed to dump keymap using xkbcli");
