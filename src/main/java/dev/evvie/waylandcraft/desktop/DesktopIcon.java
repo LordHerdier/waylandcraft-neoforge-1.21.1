@@ -46,11 +46,12 @@ public class DesktopIcon {
 		 */
 		
 		if(getExtension(file).equals("png")) {
-			try {
-				FileInputStream stream = new FileInputStream(file);
+			try(FileInputStream stream = new FileInputStream(file)) {
 				this.image = NativeImage.read(stream);
-			} catch(IOException e) {
-				e.printStackTrace();
+			} catch(IOException | RuntimeException e) {
+				// A truncated or corrupt PNG makes NativeImage throw unchecked exceptions;
+				// skip this icon instead of killing the whole preload thread.
+				WaylandCraftCommon.LOGGER.warn("Failed to load icon " + path, e);
 			}
 		}
 		else if(getExtension(file).equals("svg")) {
