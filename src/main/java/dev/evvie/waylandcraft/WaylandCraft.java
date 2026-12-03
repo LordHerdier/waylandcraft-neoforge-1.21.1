@@ -359,13 +359,13 @@ public class WaylandCraft {
 				displays.remove(display);
 			}
 		};
-		bridge.requestHandlers.moveHandler = (_, serial) -> {
+		bridge.requestHandlers.moveHandler = (unused, serial) -> {
 			ImplicitGrab implicit = pointerGrabs.dropImplicitMatching(serial);
 			if(implicit != null) {
 				pointerGrabs.startExclusive(new MoveGrab(implicit));
 			}
 		};
-		bridge.requestHandlers.resizeHandler = (_, serial, edges) -> {
+		bridge.requestHandlers.resizeHandler = (unused, serial, edges) -> {
 			ImplicitGrab implicit = pointerGrabs.dropImplicitMatching(serial);
 			if(implicit != null) {
 				pointerGrabs.startExclusive(new ResizeGrab(implicit, edges));

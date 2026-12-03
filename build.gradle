@@ -44,6 +44,8 @@ sourceSets {
 dependencies {
 	// To change the versions see the gradle.properties file
 	compileOnly "maven.modrinth:iris:${project.iris_version}"
+	// @NonNull annotations; newer Minecraft versions ship this, 1.21.1 does not
+	compileOnly "org.jspecify:jspecify:1.0.0"
 	// Pure-Java Opus for window sharing audio, bundled so every client can decode it
 	jarJar(implementation("io.github.jaredmdobson:concentus")) {
 		version {
@@ -62,7 +64,7 @@ dependencies {
 
 def modProperties = [
 	mod_id: project.mod_id,
-	version: project.version,
+	version: project.mod_version,
 	minecraft_version_range: project.minecraft_version_range,
 	neo_version_range: project.neo_version_range,
 	loader_version_range: project.loader_version_range,
